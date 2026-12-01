@@ -4,7 +4,7 @@
  * Requirements: NFR-1.1, NFR-1.2
  *
  * Validates real runtime performance targets without hard-coding:
- * - NFR-1.1: `getSessionStats()` with 1000 turns completes within 100ms.
+ * - NFR-1.1: `getSessionStats()` after 1000 turns (100 retained) completes within 100ms.
  * - NFR-1.2: Time from new turn to /lab UI update is ≤500ms after poll.
  *   Driven directly via `routeIntent` script with live demo servers.
  *
@@ -75,7 +75,7 @@ describe('Phase 8 - Task 8.2: Monster Lab Performance Benchmarks', () => {
     clearRoutingCache();
   });
 
-  it('validates NFR-1.1: calling getSessionStats() with 1000 turns completes within 100ms', () => {
+  it('validates NFR-1.1: getSessionStats() after 1000 turns retains the latest 100 within 100ms', () => {
     resetSessionStats();
 
     // Seed 1000 realistic TurnStatistics records
@@ -113,10 +113,14 @@ describe('Phase 8 - Task 8.2: Monster Lab Performance Benchmarks', () => {
       const elapsed = performance.now() - start;
       durations.push(elapsed);
 
-      expect(stats.turns).toHaveLength(1000);
-      expect(stats.totalToolsLoaded).toBe(5000);
-      expect(stats.totalToolsTrimmed).toBe(10000);
-      expect(stats.totalTokensSaved).toBe(750000);
+      expect(stats.turns).toHaveLength(100);
+      expect(stats.turns[0].turnID).toBe('bench-turn-900');
+      expect(stats.turns[99].turnID).toBe('bench-turn-999');
+      expect(stats.intentCounts).toEqual({ notes: 50, mixed: 50 });
+      expect(JSON.stringify(stats)).not.toContain('Performance benchmark query iteration');
+      expect(stats.totalToolsLoaded).toBe(500);
+      expect(stats.totalToolsTrimmed).toBe(1000);
+      expect(stats.totalTokensSaved).toBe(75000);
     }
 
     const minMs = Math.min(...durations);
@@ -124,7 +128,7 @@ describe('Phase 8 - Task 8.2: Monster Lab Performance Benchmarks', () => {
     const avgMs = durations.reduce((a, b) => a + b, 0) / durations.length;
 
     // Log benchmark results directly to console (truth-in-advertising)
-    console.log('\n[Benchmark NFR-1.1: getSessionStats() with 1000 turns]');
+    console.log('\n[Benchmark NFR-1.1: getSessionStats() after 1000 turns, 100 retained]');
     console.log(`  Iterations:  ${iterations}`);
     console.log(`  Average:     ${avgMs.toFixed(3)} ms`);
     console.log(`  Min:         ${minMs.toFixed(3)} ms`);
@@ -160,7 +164,9 @@ describe('Phase 8 - Task 8.2: Monster Lab Performance Benchmarks', () => {
     expect(data.stats.turns.length).toBeGreaterThanOrEqual(1);
 
     const latestTurn = data.stats.turns[data.stats.turns.length - 1];
-    expect(latestTurn.intent).toBe(uniqueQuery);
+    expect(latestTurn.intent).toBe('calculator');
+    expect(data.stats.intentCounts).toEqual({ calculator: 1 });
+    expect(JSON.stringify(data)).not.toContain(uniqueQuery);
 
     // Simulate UI component update with newly polled data
     const allServerTools = new Map<string, string[]>();
@@ -184,7 +190,8 @@ describe('Phase 8 - Task 8.2: Monster Lab Performance Benchmarks', () => {
     const pollToUiDurationMs = performance.now() - pollStart;
 
     // Verify UI reflects the new turn and updated stats
-    expect(renderedTurnsHtml).toContain(uniqueQuery.slice(0, 50));
+    expect(renderedTurnsHtml).toContain('&quot;calculator&quot;');
+    expect(renderedTurnsHtml).not.toContain(uniqueQuery);
     expect(renderedStatsHtml).toContain('Tools Loaded');
 
     // Log benchmark results directly to console (truth-in-advertising)

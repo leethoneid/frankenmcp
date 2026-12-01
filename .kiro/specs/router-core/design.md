@@ -116,7 +116,8 @@ function deriveRoutingDecision(
 - Router process spawn failure → throw `RouterUnavailableError`
 - Router timeout (>2s) → throw `RoutingTimeoutError`
 - Invalid router response (malformed JSON-RPC) → throw `InvalidRoutingDecisionError`
-- Empty search results → throw `NoRelevantToolsError`
+- Empty search results → normally throw `NoRelevantToolsError`. Current exception: the external router has no upstream servers configured, so `routeIntent()` uses the keyword fallback against the application's available servers instead of propagating this error. Bare arrays and `{ tools: [...] }` / `{ results: [...] }` JSON envelopes are supported. This executes real tools and does not fabricate successful tool responses.
+- Once the production router has upstream servers configured, remove this empty-result exception and restore strict AC-6 error reporting.
 - Never silently fall back to "all servers" or mock decisions
 
 #### 1.2 `stats.ts` — Statistics Tracking
@@ -124,8 +125,9 @@ function deriveRoutingDecision(
 **Responsibilities**:
 - Calculate tools loaded vs. tools trimmed per routing decision
 - Estimate token savings based on character count of trimmed schemas
-- Store per-turn statistics in memory
-- Aggregate session-wide metrics
+- Store only the latest 100 turns of routing statistics in memory, discarding the oldest on overflow
+- Store fixed intent categories (notes, tasks, calculator, mixed, other), never the original query or free-form reasoning
+- Aggregate metrics and `intentCounts` over the retained window; browser routing-statistics storage uses the same privacy and length limits
 
 **Data Structure**:
 

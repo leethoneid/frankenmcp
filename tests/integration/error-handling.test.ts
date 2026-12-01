@@ -8,7 +8,7 @@
  * 2. All servers disabled in config throws AllServersUnavailableError.
  * 3. Malformed config JSON throws MCPConfigParseError at startup.
  * 4. Mid-session server disconnection marks server as disconnected and excludes it from routing pool.
- * 5. Empty search results throw NoRelevantToolsError without synthetic response generation.
+ * 5. Empty search results use keyword fallback while the router has no upstream servers.
  * 6. Tool call to disconnected server throws ToolInvocationError with server ID.
  */
 
@@ -27,7 +27,6 @@ import {
   RouterUnavailableError,
   AllServersUnavailableError,
   MCPConfigParseError,
-  NoRelevantToolsError,
   ToolInvocationError,
   ServerManifest,
 } from '@/lib/router/types';
@@ -144,7 +143,11 @@ describe('Phase 7 - Task 7.2: Fail-Loud Error Handling Integration Tests', () =>
     );
   }, 15000);
 
-  it('throws NoRelevantToolsError when router returns empty search results without synthetic fallback', async () => {
+  it.each([
+    '__empty__ note',
+    '__empty__ __tools_envelope__ note',
+    '__empty__ __results_envelope__ note',
+  ])('uses keyword fallback for empty router results: %s', async (query) => {
     await startRouterProcess({
       command: 'node',
       args: [routerFixturePath],
@@ -160,10 +163,25 @@ describe('Phase 7 - Task 7.2: Fail-Loud Error Handling Integration Tests', () =>
       },
     ];
 
-    // Intent '__empty__' causes test router fixture to return []
-    await expect(
-      routeIntent('__empty__', activeServers, { bypassCache: true })
-    ).rejects.toThrow(NoRelevantToolsError);
+    const decision = await routeIntent(query, activeServers, { bypassCache: true });
+    expect(decision.selectedServers).toEqual(['notes']);
+    expect(decision.toolFilter).toEqual([{ serverID: 'notes', includedTools: ['create_note'] }]);
+  }, 15000);
+
+  it.each(['__tools_envelope__ note', '__results_envelope__ note'])(
+    'routes non-empty enveloped JSON results: %s', async (query) => {
+    await startRouterProcess({ command: 'node', args: [routerFixturePath] });
+    const activeServers: ServerManifest[] = [{
+      id: 'notes', name: 'Notes Server', transport: 'stdio', status: 'connected',
+      tools: ['create_note', 'read_note'].map((name) => ({
+        name, description: name, inputSchema: { type: 'object' },
+      })),
+    }];
+    const decision = await routeIntent(query, activeServers, { bypassCache: true });
+    expect(decision.selectedServers).toEqual(['notes']);
+    expect(decision.toolFilter).toEqual([{
+      serverID: 'notes', includedTools: ['create_note', 'read_note'],
+    }]);
   }, 15000);
 
   it('throws ToolInvocationError with server ID when tool call is dispatched to disconnected server', async () => {

@@ -43,11 +43,14 @@ describe('Phase 2 - Lab API Routes Integration Tests', () => {
     expect(body.stats.totalTokensSaved).toBe(850);
     expect(body.stats.turns).toHaveLength(1);
     expect(body.stats.turns[0].turnID).toBe('turn-int-1');
-    expect(body.stats.turns[0].intent).toBe('fetch notes and save something');
+    expect(body.stats.turns[0].intent).toBe('notes');
+    expect(body.stats.intentCounts).toEqual({ notes: 1 });
+    expect(JSON.stringify(body)).not.toContain(turn.intent);
     expect(body.stats.turns[0].toolFilter).toEqual([
       { serverID: 'notes', includedTools: ['read_note', 'create_note', 'list_notes'] },
     ]);
-    expect(body.stats.turns[0].reasoning).toBe('User requested note retrieval and creation');
+    expect(body.stats.turns[0]).not.toHaveProperty('reasoning');
+    expect(JSON.stringify(body)).not.toContain(turn.reasoning);
   });
 
   it('Task 2.2: actively detects terminated server and returns error with timestamp through GET /api/lab/server-status', async () => {

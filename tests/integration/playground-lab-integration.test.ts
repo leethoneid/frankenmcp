@@ -82,9 +82,12 @@ describe('Playground Chat - Task 6.4: Dashboard Integration Validation (Real Dat
     expect(stats.turns.length).toBe(2);
     expect(stats.turns.length).not.toBe(4);
 
-    // Verify first and second turn intents
-    expect(stats.turns[0].intent).toBe('Add a note about the meeting');
-    expect(stats.turns[1].intent).toBe('Add a task Buy milk');
+    // Verify fixed intent categories without retaining the original queries
+    expect(stats.turns[0].intent).toBe('notes');
+    expect(stats.turns[1].intent).toBe('tasks');
+    expect(stats.intentCounts).toEqual({ notes: 1, tasks: 1 });
+    expect(JSON.stringify(stats)).not.toContain('Add a note about the meeting');
+    expect(JSON.stringify(stats)).not.toContain('Add a task Buy milk');
 
     // Verify tool counts and savings
     expect(stats.turns[0].toolsLoaded).toBeGreaterThan(0);
@@ -95,14 +98,14 @@ describe('Playground Chat - Task 6.4: Dashboard Integration Validation (Real Dat
     expect(stats.turns[1].toolsTrimmed).toBeGreaterThan(0);
     expect(stats.turns[1].estimatedTokensSaved).toBeGreaterThan(0);
 
-    // Verify turn statistics include toolFilter and reasoning fields
+    // Verify tool filters are retained but free-form reasoning is not telemetry
     expect(stats.turns[0].toolFilter).toBeDefined();
     expect(Array.isArray(stats.turns[0].toolFilter)).toBe(true);
-    expect(stats.turns[0].reasoning).toBeDefined();
+    expect(stats.turns[0]).not.toHaveProperty('reasoning');
 
     expect(stats.turns[1].toolFilter).toBeDefined();
     expect(Array.isArray(stats.turns[1].toolFilter)).toBe(true);
-    expect(stats.turns[1].reasoning).toBeDefined();
+    expect(stats.turns[1]).not.toHaveProperty('reasoning');
   });
 
   it('submits 3rd query and verifies /lab page renders exactly 3 turns (not 6)', async () => {
@@ -129,10 +132,15 @@ describe('Playground Chat - Task 6.4: Dashboard Integration Validation (Real Dat
     // Verify /lab dashboard displays the Monster Lab header
     expect(labHtml).toContain('🧪 Monster Lab Dashboard');
 
-    // Verify /lab renders the 3 turn queries
-    expect(labHtml).toContain('Add a note about the meeting');
-    expect(labHtml).toContain('Add a task Buy milk');
-    expect(labHtml).toContain('Calculate 42 + 58');
+    // Verify /lab renders fixed categories and never the original queries
+    expect(labHtml).toContain('&quot;notes&quot;');
+    expect(labHtml).toContain('&quot;tasks&quot;');
+    expect(labHtml).toContain('&quot;calculator&quot;');
+    for (const query of ['Add a note about the meeting', 'Add a task Buy milk', 'Calculate 42 + 58']) {
+      expect(labHtml).not.toContain(query);
+      expect(JSON.stringify(stats)).not.toContain(query);
+    }
+    expect(stats.intentCounts).toEqual({ notes: 1, tasks: 1, calculator: 1 });
 
     // Verify server health panel shows connected status for all 3 demo servers
     expect(labHtml).toContain('notes');

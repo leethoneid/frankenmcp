@@ -258,6 +258,30 @@ describe('Playground Chat - Task 3.4: ChatContainer Component', () => {
       expect(SESSION_TURNS_STORAGE_KEY).toBe('frankenmcp_session_turns');
     });
 
+    it('caps persisted routing statistics at 100 turns and removes legacy query text', () => {
+      let stored = JSON.stringify(Array.from({ length: 105 }, (_, index) => ({
+        turnID: `legacy-${index}`, timestamp: index, intent: 'private-legacy-query',
+        reasoning: 'private-legacy-query', selectedServers: ['notes'], toolFilter: [],
+        toolsLoaded: 1, toolsTrimmed: 4, estimatedTokensSaved: 20, routingTimeMs: 5,
+      })));
+      vi.stubGlobal('window', { sessionStorage: {
+        getItem: () => stored,
+        setItem: (_key: string, value: string) => { stored = value; },
+      } });
+      appendTurnToSessionStorage({
+        id: 'latest-turn', timestamp: 105, userQuery: 'private-new-query',
+        routing: { selectedServers: ['calculator'], toolsLoaded: 1, toolsTrimmed: 4,
+          estimatedTokensSaved: 20, routingTimeMs: 5, reasoning: 'private-new-query' },
+      });
+      const records = JSON.parse(stored);
+      expect(records).toHaveLength(100);
+      expect(records[0].turnID).toBe('legacy-6');
+      expect(records[99].turnID).toBe('latest-turn');
+      expect(stored).not.toContain('private-legacy-query');
+      expect(stored).not.toContain('private-new-query');
+      vi.unstubAllGlobals();
+    });
+
     it('ignores turns without routing information', () => {
       let setCalled = false;
       (globalThis as any).window = {
@@ -318,7 +342,9 @@ describe('Playground Chat - Task 3.4: ChatContainer Component', () => {
       let stored = JSON.parse(storage[SESSION_TURNS_STORAGE_KEY]);
       expect(stored).toHaveLength(1);
       expect(stored[0].turnID).toBe('turn-abc');
-      expect(stored[0].intent).toBe('What is 10 + 20?');
+      expect(stored[0].intent).toBe('calculator');
+      expect(storage[SESSION_TURNS_STORAGE_KEY]).not.toContain(turn1.userQuery);
+      expect(stored[0]).not.toHaveProperty('reasoning');
       expect(stored[0].toolsLoaded).toBe(1);
       expect(stored[0].toolsTrimmed).toBe(4);
       expect(stored[0].estimatedTokensSaved).toBe(120);
@@ -333,7 +359,8 @@ describe('Playground Chat - Task 3.4: ChatContainer Component', () => {
       stored = JSON.parse(storage[SESSION_TURNS_STORAGE_KEY]);
       expect(stored).toHaveLength(1);
       expect(stored[0].turnID).toBe('turn-abc');
-      expect(stored[0].intent).toBe('What is 10 + 20? (updated)');
+      expect(stored[0].intent).toBe('calculator');
+      expect(storage[SESSION_TURNS_STORAGE_KEY]).not.toContain(turn1Updated.userQuery);
 
       // Append different turn
       const turn2: Turn = {
