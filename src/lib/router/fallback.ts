@@ -79,6 +79,41 @@ export function simplifiedRoute(intent: string): string[] {
   return ['notes', 'tasks', 'calculator'];
 }
 
+const NUM = '-?\\d+(?:\\.\\d+)?';
+const between = (op: string) => new RegExp(`\\d\\s*${op}\\s*${NUM}`);
+
+/**
+ * Picks the calculator tool for a query.
+ *
+ * Symbol operators only count when they sit between two numbers, so a leading
+ * negative sign ("add -2 and 3", "convert -40 C to F") is not read as subtraction
+ * and a slash inside a unit ("km/h") is not read as division. An explicit
+ * "convert" request wins over everything else.
+ */
+export function selectCalculatorTool(query: string): string {
+  const lower = (query || '').toLowerCase();
+
+  if (/\b(convert|conversion)\b|换算/.test(lower)) return 'convert_units';
+
+  if (between('-').test(lower)) return 'subtract';
+  if (between('[*×x]').test(lower)) return 'multiply';
+  if (between('[/÷]').test(lower)) return 'divide';
+  if (between('\\+').test(lower)) return 'add';
+
+  if (/\b(minus|subtract)\b|减/.test(lower)) return 'subtract';
+  if (/\b(multiply|multiplied|times)\b|乘/.test(lower)) return 'multiply';
+  if (/\b(divide|divided)\b|除/.test(lower)) return 'divide';
+  if (/\b(add|plus|sum)\b|加/.test(lower)) return 'add';
+
+  if (
+    /\b(meters?|feet|foot|ft|inch(es)?|kg|kilograms?|pounds?|lbs?|celsius|fahrenheit)\b|米|英尺|英寸|千克|公斤|磅|摄氏度|华氏度|等于/.test(lower)
+  ) {
+    return 'convert_units';
+  }
+
+  return 'add';
+}
+
 /**
  * Converts simplified route selections into detailed SearchResult objects
  * matching available server manifests for downstream deriveRoutingDecision processing.
@@ -148,24 +183,7 @@ export function getFallbackSearchResults(
         }
       }
     } else if (serverID === 'calculator') {
-      // 计算器按查询里的运算符选工具：
-      // 四则运算优先于单位换算（算术运算符为明确信号，换算的"等于"等关键词具歧义）
-      let targetTool = 'add';
-
-      if (/\d+\s*-\s*\d+/i.test(lower) || /\b(minus|subtract)\b/i.test(lower) || /-/.test(lower) || /减/.test(lower)) {
-        targetTool = 'subtract';
-      } else if (/\d+\s*[*×]\s*\d+/i.test(lower) || /\b(multiply|times)\b/i.test(lower) || /[*×]/.test(lower) || /乘/.test(lower)) {
-        targetTool = 'multiply';
-      } else if (/\d+\s*[/÷]\s*\d+/i.test(lower) || /\b(divide|divided)\b/i.test(lower) || /[\/÷]/.test(lower) || /除/.test(lower)) {
-        targetTool = 'divide';
-      } else if (/\d+\s*\+\s*\d+/i.test(lower) || /\b(add|plus|sum)\b/i.test(lower) || /\+/.test(lower) || /加/.test(lower)) {
-        targetTool = 'add';
-      } else if (
-        /convert|conversion|\bto\b|\binto\b|meter|feet|foot|inch|kg|pound|celsius|fahrenheit|米|英尺|英寸|千克|公斤|磅|摄氏度|华氏度|换算|等于/i.test(lower)
-      ) {
-        targetTool = 'convert_units';
-      }
-
+      const targetTool = selectCalculatorTool(lower);
       const tool = tools.find((t) => t.name === targetTool) || tools.find((t) => t.name === 'add');
       if (tool) {
         results.push({ tool: tool.name, server: serverID, score: 0.95, description: tool.description });

@@ -62,7 +62,9 @@ describe('Phase 4 & 6 - Lab Page Integration Tests', () => {
 
     // Verify real TurnHistoryPanel rendered with turn
     expect(html).toContain('Turn History (1 turn)');
-    expect(html).toContain('check tasks and calculate budget');
+    expect(html).toContain('&quot;mixed&quot;');
+    expect(html).not.toContain(turn.intent);
+    expect(statsModule.getSessionStats().intentCounts).toEqual({ mixed: 1 });
 
     // Verify real ServerHealthPanel rendered with registered server
     expect(html).toContain('MCP Server Health');

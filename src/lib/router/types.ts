@@ -108,6 +108,7 @@ export interface RoutingDecision {
 export interface TurnStatistics {
   turnID: string;
   timestamp: number;
+  /** Fixed routing category in telemetry; never the user's original query. */
   intent: string;
   selectedServers: string[];
   /**
@@ -144,6 +145,8 @@ export interface TurnStatistics {
  */
 export interface SessionStatistics {
   turns: TurnStatistics[];
+  /** Counts by fixed intent category within the latest 100 retained turns. */
+  intentCounts?: Record<string, number>;
   totalToolsLoaded: number;
   totalToolsTrimmed: number;
   totalTokensSaved: number;

@@ -61,7 +61,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       content: [
         {
           type: 'text',
-          text: JSON.stringify(results),
+          text: JSON.stringify(
+            query.includes('__tools_envelope__') ? { tools: results } :
+            query.includes('__results_envelope__') ? { results } : results
+          ),
         },
       ],
     };

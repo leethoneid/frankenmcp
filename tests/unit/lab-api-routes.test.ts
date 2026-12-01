@@ -9,6 +9,7 @@ import type { SessionStatistics, ServerManifest } from '@/lib/router/types';
 describe('Phase 2 - Lab API Routes Unit Tests', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    statsModule.resetSessionStats();
   });
 
   afterEach(async () => {
@@ -26,7 +27,7 @@ describe('Phase 2 - Lab API Routes Unit Tests', () => {
         turns: [
           {
             turnID: 'turn-1',
-            intent: 'find my notes',
+            intent: 'notes',
             timestamp: 123456789,
             toolsLoaded: 5,
             toolsTrimmed: 10,
@@ -34,7 +35,6 @@ describe('Phase 2 - Lab API Routes Unit Tests', () => {
             routingTimeMs: 15.5,
             selectedServers: ['notes'],
             toolFilter: [{ serverID: 'notes', includedTools: ['read_note'] }],
-            reasoning: 'Notes lookup intent',
           },
         ],
       };
@@ -48,7 +48,7 @@ describe('Phase 2 - Lab API Routes Unit Tests', () => {
       expect(data).toEqual({ stats: mockStats });
       expect(data.stats.totalToolsLoaded).toBe(5);
       expect(data.stats.turns[0].toolFilter).toEqual([{ serverID: 'notes', includedTools: ['read_note'] }]);
-      expect(data.stats.turns[0].reasoning).toBe('Notes lookup intent');
+      expect(data.stats.turns[0]).not.toHaveProperty('reasoning');
     });
 
     it('returns 500 with error message when getSessionStats throws', async () => {
@@ -157,6 +157,22 @@ describe('Phase 2 - Lab API Routes Unit Tests', () => {
       expect(data).toEqual({ stats: mockStats });
     });
   });
+
+  it.each([getSessionStatsRoute, getMetricsRoute])(
+    'returns intent counts without exposing recorded user input through statistics endpoints',
+    async (getRoute) => {
+      statsModule.recordTurn({
+        turnID: 'api-privacy-turn', timestamp: 1, intent: 'private-api-query-canary',
+        reasoning: 'private-api-query-canary', selectedServers: ['notes'], toolFilter: [],
+        toolsLoaded: 1, toolsTrimmed: 4, estimatedTokensSaved: 20, routingTimeMs: 5,
+      });
+      const response = await getRoute();
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(JSON.stringify(data)).not.toContain('private-api-query-canary');
+      expect(data.stats.intentCounts).toEqual({ notes: 1 });
+    }
+  );
 
   describe('Route segment configs export dynamic = force-dynamic', () => {
     it('exports dynamic force-dynamic on session-stats, server-status, and metrics routes', () => {

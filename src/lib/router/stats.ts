@@ -12,6 +12,43 @@ import {
  */
 let sessionTurns: TurnStatistics[] = [];
 
+/** Routing telemetry retains only the latest 100 turns, never query text. */
+export const MAX_SESSION_TURNS = 100;
+
+/** Fixed categories prevent user input from becoming a public metrics key. */
+function getIntentCategory(selectedServers: string[]): string {
+  if (selectedServers.length > 1) return 'mixed';
+  const server = selectedServers[0];
+  return ['notes', 'tasks', 'calculator'].includes(server) ? server : 'other';
+}
+
+/** Copy only routing metrics; free-form query and reasoning are not telemetry. */
+export function sanitizeTurnStats(stats: TurnStatistics): TurnStatistics {
+  const selectedServers = Array.isArray(stats.selectedServers) ? [...stats.selectedServers] : [];
+  return {
+    turnID: stats.turnID,
+    timestamp: stats.timestamp,
+    intent: getIntentCategory(selectedServers),
+    selectedServers,
+    toolsLoaded: stats.toolsLoaded,
+    toolsTrimmed: stats.toolsTrimmed,
+    estimatedTokensSaved: stats.estimatedTokensSaved,
+    routingTimeMs: stats.routingTimeMs,
+    toolFilter: Array.isArray(stats.toolFilter)
+      ? stats.toolFilter.map((f) => ({ serverID: f.serverID, includedTools: [...f.includedTools] }))
+      : [],
+  };
+}
+
+function countIntents(turns: TurnStatistics[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const turn of turns) {
+    const category = getIntentCategory(turn.selectedServers);
+    counts[category] = (counts[category] || 0) + 1;
+  }
+  return counts;
+}
+
 /**
  * Record a single conversation turn's routing statistics into session history.
  */
@@ -29,16 +66,14 @@ export function recordTurn(stats: TurnStatistics): void {
     throw new Error('[Stats] TurnStatistics contains non-numeric metric values');
   }
 
-  sessionTurns.push({
-    ...stats,
-    toolFilter: stats.toolFilter
-      ? stats.toolFilter.map((f) => ({ serverID: f.serverID, includedTools: [...f.includedTools] }))
-      : [],
-  });
+  sessionTurns.push(sanitizeTurnStats(stats));
+  if (sessionTurns.length > MAX_SESSION_TURNS) {
+    sessionTurns.splice(0, sessionTurns.length - MAX_SESSION_TURNS);
+  }
 }
 
 /**
- * Retrieve aggregated statistics across all recorded turns in the current session.
+ * Retrieve aggregate statistics for the retained window of at most 100 turns.
  * Throws an Error if calculation fails or state is corrupted (never returns hard-coded fake data).
  */
 export function getSessionStats(): SessionStatistics {
@@ -68,7 +103,8 @@ export function getSessionStats(): SessionStatistics {
       sessionTurns.length === 0 ? 0 : Math.round(totalRoutingTimeMs / sessionTurns.length);
 
     return {
-      turns: [...sessionTurns],
+      turns: sessionTurns.map(sanitizeTurnStats),
+      intentCounts: countIntents(sessionTurns),
       totalToolsLoaded,
       totalToolsTrimmed,
       totalTokensSaved,
@@ -170,13 +206,13 @@ export function computeTurnStats(
   const tokenSavings = estimateTokenSavings(trimmedSchemas);
   const estimatedTokensSaved = tokenSavings !== null ? tokenSavings : 0;
 
-  // Copy toolFilter and optional reasoning from RoutingDecision (Task 1.2)
+  // Copy routing metrics without retaining free-form query or reasoning.
   const toolFilter = decision.toolFilter.map((f) => ({
     serverID: f.serverID,
     includedTools: [...f.includedTools],
   }));
 
-  const turnStats: TurnStatistics = {
+  return sanitizeTurnStats({
     turnID,
     timestamp: Date.now(),
     intent,
@@ -186,13 +222,7 @@ export function computeTurnStats(
     estimatedTokensSaved,
     routingTimeMs,
     toolFilter,
-  };
-
-  if (decision.reasoning !== undefined) {
-    turnStats.reasoning = decision.reasoning;
-  }
-
-  return turnStats;
+  });
 }
 
 /**
@@ -223,7 +253,7 @@ export function readSessionStorageTurns(): TurnStatistics[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    const turns = parsed.filter(
       (t): t is TurnStatistics =>
         Boolean(t) &&
         typeof t.turnID === 'string' &&
@@ -231,7 +261,11 @@ export function readSessionStorageTurns(): TurnStatistics[] {
         typeof t.toolsTrimmed === 'number' &&
         typeof t.estimatedTokensSaved === 'number' &&
         typeof t.routingTimeMs === 'number'
-    );
+    ).slice(-MAX_SESSION_TURNS).map(sanitizeTurnStats);
+    // Upgrade legacy browser telemetry so old query text is also removed from storage.
+    const sanitized = JSON.stringify(turns);
+    if (sanitized !== raw) window.sessionStorage.setItem(SESSION_TURNS_STORAGE_KEY, sanitized);
+    return turns;
   } catch {
     return [];
   }
@@ -247,15 +281,17 @@ export function mergeTurnsByTurnId(
   const byId = new Map<string, TurnStatistics>();
   for (const t of serverTurns || []) {
     if (t && typeof t.turnID === 'string') {
-      byId.set(t.turnID, t);
+      byId.set(t.turnID, sanitizeTurnStats(t));
     }
   }
   for (const t of storageTurns || []) {
     if (t && typeof t.turnID === 'string') {
-      byId.set(t.turnID, t);
+      byId.set(t.turnID, sanitizeTurnStats(t));
     }
   }
-  return Array.from(byId.values()).sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+  return Array.from(byId.values())
+    .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+    .slice(-MAX_SESSION_TURNS);
 }
 
 /**
@@ -266,7 +302,7 @@ export function mergeSessionStats(
   serverStats: SessionStatistics,
   storageTurns: TurnStatistics[]
 ): SessionStatistics {
-  if (!storageTurns || storageTurns.length === 0) {
+  if ((!storageTurns || storageTurns.length === 0) && serverStats.turns.length === 0) {
     return serverStats;
   }
 
@@ -288,6 +324,7 @@ export function mergeSessionStats(
 
   return {
     turns: mergedTurns,
+    intentCounts: countIntents(mergedTurns),
     totalToolsLoaded,
     totalToolsTrimmed,
     totalTokensSaved,

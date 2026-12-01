@@ -84,23 +84,17 @@ export function extractToolArguments(
     // 四则运算（add/subtract/multiply/divide）：
     // 不再按运算符符号或单词匹配，按书写顺序取查询里的前两个数字作为 a、b
     if (['add', 'subtract', 'multiply', 'divide'].includes(toolName)) {
-      const matches = trimmedQuery.match(/\d+(?:\.\d+)?/g);
-      if (matches && matches.length >= 2) {
-        let a = parseFloat(matches[0]);
-        const b = parseFloat(matches[1]);
-        if (trimmedQuery.trim().startsWith('-')) {
-          a = -Math.abs(a);
-        }
+      const numbers = extractSignedNumbers(trimmedQuery);
+      if (numbers.length >= 2) {
+        const [a, b] = numbers;
         // FR-3.2a："subtract X from Y" 表示 Y - X，需交换书写顺序
         if (
           toolName === 'subtract' &&
-          /subtract\s+\d+(?:\.\d+)?\s+from\s+\d+(?:\.\d+)?/i.test(trimmedQuery)
+          /subtract\s+-?\d+(?:\.\d+)?\s+from\s+-?\d+(?:\.\d+)?/i.test(trimmedQuery)
         ) {
           return { a: b, b: a };
         }
-        if (!isNaN(a) && !isNaN(b)) {
-          return { a, b };
-        }
+        return { a, b };
       }
       return null;
     }
@@ -108,18 +102,15 @@ export function extractToolArguments(
     // convert_units：
     // 取查询里的第一个数字 + 按顺序出现的前两个可识别单位，连接词不再限定 to/into/in
     if (toolName === 'convert_units') {
-      const numMatch = trimmedQuery.match(/-?\d+(?:\.\d+)?/);
-      if (!numMatch) {
-        return null;
-      }
-      const val = parseFloat(numMatch[0]);
-      if (isNaN(val)) {
+      const [val] = extractSignedNumbers(trimmedQuery);
+      if (val === undefined) {
         return null;
       }
 
-      // 按顺序提取前两个可识别的单位
+      // 按顺序提取前两个可识别的单位。英文单位两侧不能紧挨字母（允许紧挨数字，如 "10m"、"-40C"），
+      // 避免 "left" 里的 ft、"kilometers" 里的 meter 被误识别
       const unitMatches = trimmedQuery.match(
-        /(?:千克|公斤|摄氏度|华氏度|英尺|英寸|厘米|毫米|米|磅|meters?|feet|foot|ft|inches?|kilograms?|kg|pounds?|lbs?|celsius|fahrenheit|\b[CFcf]\b)/gi
+        /(?:千克|公斤|摄氏度|华氏度|英尺|英寸|厘米|毫米|米|磅|(?<![A-Za-z])(?:meters?|feet|foot|ft|inches|inch|kilograms?|kg|pounds?|lbs?|celsius|fahrenheit|m|[CFcf])(?![A-Za-z]))/gi
       );
 
       if (unitMatches && unitMatches.length >= 2) {
@@ -136,6 +127,27 @@ export function extractToolArguments(
   }
 
   return null;
+}
+
+/**
+ * Extracts numbers in written order, keeping a leading minus as a sign only when it
+ * does not follow another number. So "add -2 and 3" → [-2, 3], "5 - -3" → [5, -3],
+ * while "5-3" and "5 -3" → [5, 3] (the minus there is the subtraction operator).
+ */
+function extractSignedNumbers(text: string): number[] {
+  const numbers: number[] = [];
+  for (const match of text.matchAll(/-?\d+(?:\.\d+)?/g)) {
+    let raw = match[0];
+    if (raw.startsWith('-')) {
+      const before = text.slice(0, match.index).trimEnd();
+      if (/[\d)]$/.test(before)) {
+        raw = raw.slice(1);
+      }
+    }
+    const value = parseFloat(raw);
+    if (!isNaN(value)) numbers.push(value);
+  }
+  return numbers;
 }
 
 /**

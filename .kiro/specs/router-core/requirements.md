@@ -137,6 +137,8 @@ This specification uses **EARS (Easy Approach to Requirements Syntax)** format f
 
 **AC-6** — When a server connection fails, the system displays an error message and does NOT generate synthetic success responses.
 
+**Current empty-result exception** — While the external router has no upstream servers configured, empty search results use the keyword fallback against the application's available servers rather than propagating `NoRelevantToolsError`. Tool execution and statistics remain real; no synthetic success response is generated. Once the production router has upstream servers configured, remove this exception and restore strict AC-6 error reporting for empty results.
+
 ---
 
 ## Traceability to PBT Invariants

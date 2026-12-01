@@ -64,7 +64,9 @@ describe('Phase 7 - Task 7.4: Acceptance Criteria (AC-1 to AC-7) Validation', ()
     const html = renderToStaticMarkup(pageElement);
 
     expect(html).toContain('Turn History (1 turn)');
-    expect(html).toContain('List all active tasks');
+    expect(html).toContain('&quot;tasks&quot;');
+    expect(html).not.toContain(newTurn.intent);
+    expect(statsModule.getSessionStats().intentCounts).toEqual({ tasks: 1 });
     expect(html).toContain('1 loaded');
     expect(html).toContain('4 trimmed');
     expect(html).toContain('~160 tokens saved');

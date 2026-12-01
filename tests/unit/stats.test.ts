@@ -46,7 +46,8 @@ describe('Phase 4 - Task 4.1: Statistics Calculation', () => {
     expect(stats.totalTokensSaved).toBe(150);
     expect(stats.averageRoutingTimeMs).toBe(40);
     expect(stats.turns[0].toolFilter).toEqual([{ serverID: 'notes', includedTools: ['read_note', 'list_notes'] }]);
-    expect(stats.turns[0].reasoning).toBe('Selected notes tools');
+    expect(stats.turns[0].intent).toBe('notes');
+    expect(stats.turns[0].reasoning).toBeUndefined();
   });
 
   it('aggregates multiple turns across session with accurate sums and average routing time', () => {
@@ -248,7 +249,7 @@ describe('Phase 4 - Task 4.2: Statistics Display Fail-Safe', () => {
     expect(formatTokenSavings(NaN)).toBe('Token savings unavailable');
   });
 
-  it('Phase 1 - Task 1.2: computeTurnStats copies toolFilter and reasoning from RoutingDecision', () => {
+  it('Phase 1 - Task 1.2: computeTurnStats copies toolFilter without retaining query or reasoning', () => {
     const mockDecision: RoutingDecision = {
       selectedServers: ['notes', 'calculator'],
       toolFilter: [
@@ -285,7 +286,8 @@ describe('Phase 4 - Task 4.2: Statistics Display Fail-Safe', () => {
       { serverID: 'notes', includedTools: ['create_note', 'read_note'] },
       { serverID: 'calculator', includedTools: ['add'] },
     ]);
-    expect(turn.reasoning).toBe('Selected notes and calculator based on composite query');
+    expect(turn.intent).toBe('mixed');
+    expect(turn.reasoning).toBeUndefined();
 
     // Verify deep copy (modifying mockDecision does not mutate turn.toolFilter)
     mockDecision.toolFilter[0].includedTools.push('delete_note');
@@ -396,7 +398,7 @@ describe('Phase 4 - Task 4.2: Statistics Display Fail-Safe', () => {
       const merged = mergeTurnsByTurnId([serverTurn1], [clientTurn1Updated, clientTurn2]);
       expect(merged).toHaveLength(2);
       expect(merged.map((t) => t.turnID)).toEqual(['turn-1', 'turn-2']);
-      expect(merged[0].intent).toBe('client intent 1 updated');
+      expect(merged[0].intent).toBe('notes');
     });
 
     it('mergeSessionStats combines server and sessionStorage turns, recalculating aggregate metrics', () => {
@@ -454,5 +456,65 @@ describe('Phase 4 - Task 4.2: Statistics Display Fail-Safe', () => {
       const result = mergeSessionStats(initialServerStats, []);
       expect(result).toBe(initialServerStats);
     });
+  });
+});
+
+describe('Statistics privacy and retention', () => {
+  beforeEach(() => resetSessionStats());
+
+  const turn = (index: number, selectedServers = ['notes']): TurnStatistics => ({
+    turnID: `privacy-turn-${index}`, timestamp: index,
+    intent: `private-query-canary-${index}`,
+    reasoning: `private-reasoning-canary-${index}`,
+    selectedServers, toolFilter: [],
+    toolsLoaded: 1, toolsTrimmed: 2, estimatedTokensSaved: 3, routingTimeMs: 4,
+  });
+
+  it('stores fixed intent categories and counts without retaining raw query or reasoning', () => {
+    recordTurn(turn(0));
+    recordTurn(turn(1));
+    recordTurn(turn(2, ['calculator']));
+    recordTurn(turn(3, ['custom-server']));
+    const stats = getSessionStats();
+    expect(JSON.stringify(stats)).not.toContain('private-query-canary');
+    expect(JSON.stringify(stats)).not.toContain('private-reasoning-canary');
+    expect(stats).toHaveProperty('intentCounts', { notes: 2, calculator: 1, other: 1 });
+  });
+
+  it('keeps the latest 100 turns and computes counts and totals for that retained window', () => {
+    for (let index = 0; index < 105; index++) recordTurn(turn(index));
+    const stats = getSessionStats();
+    expect(stats.turns).toHaveLength(100);
+    expect(getRecordedTurnsCount()).toBe(100);
+    expect(stats.turns[0].turnID).toBe('privacy-turn-5');
+    expect(stats.turns[99].turnID).toBe('privacy-turn-104');
+    expect(stats.totalToolsLoaded).toBe(100);
+    expect(stats).toHaveProperty('intentCounts', { notes: 100 });
+  });
+
+  it('sanitizes and bounds merged browser statistics', () => {
+    const merged = mergeTurnsByTurnId([turn(0)], Array.from({ length: 105 }, (_, i) => turn(i)));
+    expect(merged).toHaveLength(100);
+    expect(merged[0].turnID).toBe('privacy-turn-5');
+    expect(JSON.stringify(merged)).not.toContain('private-query-canary');
+    expect(JSON.stringify(merged)).not.toContain('private-reasoning-canary');
+  });
+
+  it('removes legacy query text from browser storage and retains only the latest 100 records', () => {
+    let stored = JSON.stringify(Array.from({ length: 105 }, (_, i) => turn(i)));
+    vi.stubGlobal('window', { sessionStorage: {
+      getItem: () => stored,
+      setItem: (_key: string, value: string) => { stored = value; },
+    } });
+    try {
+      const retained = readSessionStorageTurns();
+      expect(retained).toHaveLength(100);
+      expect(retained[0].turnID).toBe('privacy-turn-5');
+      expect(stored).not.toContain('private-query-canary');
+      expect(stored).not.toContain('private-reasoning-canary');
+      expect(JSON.parse(stored)).toHaveLength(100);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

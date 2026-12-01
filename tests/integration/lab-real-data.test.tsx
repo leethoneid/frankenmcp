@@ -127,9 +127,14 @@ describe('Phase 7 - Task 7.1: Real-Data Integration Test', () => {
 
     // Verify TurnHistoryPanel displays all 3 turns and singular/plural header
     expect(html).toContain('Turn History (3 turns)');
-    expect(html).toContain('Add a note about the meeting');
-    expect(html).toContain('Show my active tasks');
-    expect(html).toContain('Calculate 128 * 4');
+    expect(html).toContain('&quot;notes&quot;');
+    expect(html).toContain('&quot;tasks&quot;');
+    expect(html).toContain('&quot;calculator&quot;');
+    for (const query of ['Add a note about the meeting', 'Show my active tasks', 'Calculate 128 * 4']) {
+      expect(html).not.toContain(query);
+      expect(JSON.stringify(sessionStats)).not.toContain(query);
+    }
+    expect(sessionStats.intentCounts).toEqual({ notes: 1, tasks: 1, calculator: 1 });
 
     // Verify ServerHealthPanel displays all 3 demo servers as connected
     expect(html).toContain('MCP Server Health');

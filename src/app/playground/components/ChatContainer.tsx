@@ -14,6 +14,7 @@ import { useState, useRef } from 'react';
 import type { Turn } from '../types';
 import ConversationHistory from './ConversationHistory';
 import InputBar from './InputBar';
+import { readSessionStorageTurns, mergeTurnsByTurnId, sanitizeTurnStats } from '@/lib/router/stats';
 
 /**
  * Browser sessionStorage key for persisting real routing turns across pages.
@@ -29,9 +30,7 @@ export function appendTurnToSessionStorage(turn: Turn): void {
     return;
   }
   try {
-    const raw = window.sessionStorage.getItem(SESSION_TURNS_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    const existing = Array.isArray(parsed) ? parsed : [];
+    const existing = readSessionStorageTurns();
 
     const fallbackFilterMap = new Map<string, string[]>();
     if (Array.isArray(turn.toolResults)) {
@@ -52,10 +51,10 @@ export function appendTurnToSessionStorage(turn: Turn): void {
       })
     );
 
-    const turnRecord = {
+    const turnRecord = sanitizeTurnStats({
       turnID: turn.id,
       timestamp: turn.timestamp,
-      intent: turn.userQuery,
+      intent: '',
       selectedServers: Array.isArray(turn.routing.selectedServers)
         ? turn.routing.selectedServers
         : [],
@@ -66,11 +65,9 @@ export function appendTurnToSessionStorage(turn: Turn): void {
       toolFilter: Array.isArray(turn.routing.toolFilter)
         ? turn.routing.toolFilter
         : derivedFilter,
-      ...(turn.routing.reasoning !== undefined ? { reasoning: turn.routing.reasoning } : {}),
-    };
+    });
 
-    const deduplicated = existing.filter((item) => item && item.turnID !== turnRecord.turnID);
-    deduplicated.push(turnRecord);
+    const deduplicated = mergeTurnsByTurnId(existing, [turnRecord]);
     window.sessionStorage.setItem(SESSION_TURNS_STORAGE_KEY, JSON.stringify(deduplicated));
   } catch {
     // Ignore sessionStorage errors in restricted or SSR environments

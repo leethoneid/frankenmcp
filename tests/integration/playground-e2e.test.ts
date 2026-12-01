@@ -82,7 +82,8 @@ describe('Playground Chat - Task 6.1: Full Query Flow Integration Test (Real Dat
     // Verify turn recorded in getSessionStats()
     const stats = getSessionStats();
     expect(stats.turns).toHaveLength(1);
-    expect(stats.turns[0].intent).toBe('Add a note about the meeting');
+    expect(stats.turns[0].intent).toBe('notes');
+    expect(JSON.stringify(stats)).not.toContain(turn.userQuery);
     expect(stats.turns[0].selectedServers).toContain('notes');
   });
 
@@ -106,7 +107,8 @@ describe('Playground Chat - Task 6.1: Full Query Flow Integration Test (Real Dat
 
     const stats = getSessionStats();
     expect(stats.turns).toHaveLength(2);
-    expect(stats.turns[1].intent).toBe('Add a task Buy milk');
+    expect(stats.turns[1].intent).toBe('tasks');
+    expect(JSON.stringify(stats)).not.toContain(turn.userQuery);
     expect(stats.turns[1].selectedServers).toContain('tasks');
   });
 
@@ -131,18 +133,23 @@ describe('Playground Chat - Task 6.1: Full Query Flow Integration Test (Real Dat
 
     const stats = getSessionStats();
     expect(stats.turns).toHaveLength(3);
-    expect(stats.turns[2].intent).toBe('Calculate 42 + 58');
+    expect(stats.turns[2].intent).toBe('calculator');
+    expect(JSON.stringify(stats)).not.toContain(turn.userQuery);
     expect(stats.turns[2].selectedServers).toContain('calculator');
   });
 
-  it('verifies 3 turns total in getSessionStats() with matching intents and expected statistics', () => {
+  it('verifies 3 turns total with fixed intent categories, no query text, and expected statistics', () => {
     const stats = getSessionStats();
     expect(stats.turns).toHaveLength(3);
     expect(stats.turns.map((t) => t.intent)).toEqual([
-      'Add a note about the meeting',
-      'Add a task Buy milk',
-      'Calculate 42 + 58',
+      'notes',
+      'tasks',
+      'calculator',
     ]);
+    expect(stats.intentCounts).toEqual({ notes: 1, tasks: 1, calculator: 1 });
+    for (const query of ['Add a note about the meeting', 'Add a task Buy milk', 'Calculate 42 + 58']) {
+      expect(JSON.stringify(stats)).not.toContain(query);
+    }
     expect(stats.totalToolsLoaded).toBeGreaterThan(0);
     expect(stats.totalToolsTrimmed).toBeGreaterThan(0);
     expect(stats.totalTokensSaved).toBeGreaterThan(0);

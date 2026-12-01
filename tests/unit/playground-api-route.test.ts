@@ -10,14 +10,29 @@ import {
 } from '@/lib/router/types';
 import type { ServerManifest, RoutingDecision, SessionStatistics } from '@/lib/router/types';
 
+// Mirrors the real local router running with zero upstream servers: an empty tool list
+// wrapped in a JSON envelope inside a text content item.
+function useEmptyEnvelopeRouter() {
+  const fakeClient = {
+    callTool: vi.fn().mockResolvedValue({
+      content: [{ type: 'text', text: JSON.stringify({ tools: [] }) }],
+    }),
+  };
+  routerAdapter.setRouterClient(fakeClient as any);
+  return fakeClient;
+}
+
 describe('Playground Chat - Task 3.3: API Route POST /api/playground/chat', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
+    routerAdapter.clearRoutingCache();
+    routerAdapter.setRouterClient(null);
     await MCPServerManager.resetInstance();
   });
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    routerAdapter.setRouterClient(null);
     await MCPServerManager.resetInstance();
   });
 
@@ -423,6 +438,7 @@ describe('Playground Chat - Task 3.3: API Route POST /api/playground/chat', () =
       { id: 'calculator', name: 'Calculator Server', transport: 'in-process', status: 'connected', tools: [{ name: 'add', inputSchema: {} }] },
     ] as any);
 
+    const fakeRouter = useEmptyEnvelopeRouter();
     const invokeSpy = vi.spyOn(manager, 'invokeToolCall').mockResolvedValue({});
 
     const res = await POST(new Request('http://localhost/api/playground/chat', {
@@ -432,6 +448,7 @@ describe('Playground Chat - Task 3.3: API Route POST /api/playground/chat', () =
 
     expect(res.status).toBe(200);
     const data = await res.json();
+    expect(fakeRouter.callTool).toHaveBeenCalledWith('mcp_search_tools', { query: 'What is the capital of France?' });
 
     // Must NOT invoke any tools
     expect(invokeSpy).not.toHaveBeenCalled();
@@ -461,6 +478,7 @@ describe('Playground Chat - Task 3.3: API Route POST /api/playground/chat', () =
       },
     ] as any);
 
+    useEmptyEnvelopeRouter();
     const invokeSpy = vi.spyOn(manager, 'invokeToolCall').mockResolvedValue({});
 
     const res = await POST(new Request('http://localhost/api/playground/chat', {
