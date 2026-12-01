@@ -208,6 +208,20 @@ export async function searchTools(
 }
 
 /**
+ * The router serializes its payload as `{ tools: [...] }` (or `{ results: [...] }`) inside
+ * a text content item, so the parsed JSON may be an envelope rather than a bare array.
+ */
+function unwrapResultList(parsed: unknown): unknown {
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.tools)) return obj.tools;
+    if (Array.isArray(obj.results)) return obj.results;
+  }
+  return parsed;
+}
+
+/**
  * Parses and validates raw tool response into SearchResult[].
  */
 export function parseSearchResults(rawResponse: unknown, query: string): SearchResult[] {
@@ -223,11 +237,13 @@ export function parseSearchResults(rawResponse: unknown, query: string): SearchR
       ) as { text?: string } | undefined;
 
       if (textItem && typeof textItem.text === 'string') {
+        let parsed: unknown;
         try {
-          list = JSON.parse(textItem.text);
+          parsed = JSON.parse(textItem.text);
         } catch (err) {
           throw new InvalidRoutingDecisionError(rawResponse, `Failed to parse tool content JSON: ${(err as Error).message}`);
         }
+        list = unwrapResultList(parsed);
       } else {
         list = obj.content;
       }
@@ -400,30 +416,30 @@ export async function routeIntent(
   }
 
   const startTime = Date.now();
-  let results: SearchResult[];
+  let decision: RoutingDecision;
 
   if (options.searchFn) {
-    results = await options.searchFn(intent);
+    decision = deriveRoutingDecision(await options.searchFn(intent), availableServers);
   } else if (isVercel()) {
     console.warn('[Router] Running on Vercel: using in-process router fallback.');
-    results = getFallbackSearchResults(intent, availableServers);
+    decision = deriveRoutingDecision(getFallbackSearchResults(intent, availableServers), availableServers);
   } else {
     try {
-      results = await searchTools(intent, {
+      const results = await searchTools(intent, {
         client: options.client,
         timeoutMs: options.timeoutMs,
       });
+      decision = deriveRoutingDecision(results, availableServers);
     } catch (err) {
-      if (err instanceof RouterUnavailableError || err instanceof RoutingTimeoutError) {
-        console.warn('[Router] Router subprocess unavailable: falling back to in-process rule-based router.');
-        results = getFallbackSearchResults(intent, availableServers);
-      } else {
+      if (!isRecoverableRouterError(err)) {
         throw err;
       }
+      console.warn(
+        `[Router] Router subprocess unavailable: falling back to in-process rule-based router. (${(err as Error).name})`
+      );
+      decision = deriveRoutingDecision(getFallbackSearchResults(intent, availableServers), availableServers);
     }
   }
-
-  const decision = deriveRoutingDecision(results, availableServers);
   const routingTimeMs = Date.now() - startTime;
 
   // Manage LRU cache bound
@@ -450,6 +466,20 @@ export async function routeIntent(
   }
 
   return decision;
+}
+
+/**
+ * Errors from the external router that should degrade to the rule-based fallback.
+ * An empty or malformed result (e.g. a router with zero upstream servers returning
+ * `{"tools":[]}`) or results naming servers we don't host must not surface as a 500.
+ */
+function isRecoverableRouterError(err: unknown): boolean {
+  return (
+    err instanceof RouterUnavailableError ||
+    err instanceof RoutingTimeoutError ||
+    err instanceof InvalidRoutingDecisionError ||
+    err instanceof NoRelevantToolsError
+  );
 }
 
 function setupGracefulShutdown(): void {
